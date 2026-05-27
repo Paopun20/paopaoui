@@ -4,59 +4,53 @@ import flixel.FlxG;
 import flixel.FlxSprite;
 import flixel.group.FlxSpriteGroup;
 import flixel.text.FlxText;
-import flixel.text.FlxText.FlxTextAlign;
-
-typedef MenuBarItem = {
-    var label:String;
-    @:optional var onClick:Void->Void;
-    @:optional var children:Array<MenuBarItem>;
-}
+import flixel.util.FlxSignal.FlxTypedSignal;
 
 class MenuBar extends BaseElement {
-    var items:Array<MenuBarItem>;
+    var entries:Array<Item>;
     var topButtons:Array<FlxSprite>;
     var topLabels:Array<FlxText>;
     var dropdownGroup:FlxSpriteGroup;
     var dropdownButtons:Array<FlxSprite>;
     var dropdownLabels:Array<FlxText>;
-    var activeIndex:Int = -1;
+    var dropdownItems:Array<Item>;
+    var openPath:Array<Dropdown>;
 
-    public function new(?items:Array<MenuBarItem>, x:Float = 0, y:Float = 0, width:Int = 0, ?theme:PaoTheme) {
-        this.items = items != null ? items : [];
+    public function new(x:Float = 0, y:Float = 0, width:Int = 0, ?theme:PaoTheme) {
+        entries = [];
         topButtons = [];
         topLabels = [];
         dropdownButtons = [];
         dropdownLabels = [];
+        dropdownItems = [];
+        openPath = [];
 
         var barWidth = width > 0 ? width : FlxG.width;
         super(x, y, barWidth, (theme != null ? theme : PaoTheme.dark()).menuBarHeight, theme);
 
         dropdownGroup = new FlxSpriteGroup();
         add(dropdownGroup);
-        buildItems();
         redraw();
+    }
+
+    public function addItem(labels:String = ""):Item {
+        var item = new Item(this, labels);
+        entries.push(item);
+        rebuild();
+        return item;
+    }
+
+    public function addDropdown(labels:String = ""):Dropdown {
+        var dropdown = new Dropdown(this, labels);
+        entries.push(dropdown);
+        rebuild();
+        return dropdown;
     }
 
     override public function redraw():Void {
         drawBackground(theme.background);
-
-        for (button in topButtons) {
-            button.makeGraphic(Std.int(button.width), Std.int(button.height), theme.background, true);
-        }
-
-        for (label in topLabels) {
-            label.color = theme.text;
-        }
-
-        if (activeIndex >= 0) {
-            openDropdown(activeIndex);
-        }
-    }
-
-    public function setItems(items:Array<MenuBarItem>):Void {
-        this.items = items != null ? items : [];
-        closeDropdown();
-        buildItems();
+        drawTopButtons();
+        drawDropdownButtons();
     }
 
     override public function update(elapsed:Float):Void {
@@ -72,18 +66,23 @@ class MenuBar extends BaseElement {
         #end
     }
 
-    function buildItems():Void {
+    function rebuild():Void {
+        closeDropdowns();
         clearTopItems();
+        buildTopItems();
+        redraw();
+    }
 
+    function buildTopItems():Void {
         var nextX = 0;
-        for (i in 0...items.length) {
-            var item = items[i];
-            var buttonWidth = getItemWidth(item.label);
+
+        for (entry in entries) {
+            var buttonWidth = getItemWidth(entry.labels);
             var button = new FlxSprite(nextX, 0);
             button.makeGraphic(buttonWidth, theme.menuBarHeight, theme.background, true);
             add(button);
 
-            var label = new FlxText(nextX + theme.itemPadding, 5, buttonWidth - theme.itemPadding * 2, item.label, 12);
+            var label = new FlxText(nextX + theme.itemPadding, 5, buttonWidth - theme.itemPadding * 2, entry.labels, 12);
             label.color = theme.text;
             label.alignment = CENTER;
             add(label);
@@ -112,92 +111,110 @@ class MenuBar extends BaseElement {
     function handleMouseClick():Void {
         for (i in 0...topButtons.length) {
             if (mouseOver(topButtons[i])) {
-                activateTopItem(i);
+                activateTopEntry(i);
                 return;
             }
         }
 
-        if (activeIndex >= 0) {
-            for (i in 0...dropdownButtons.length) {
-                if (mouseOver(dropdownButtons[i])) {
-                    activateDropdownItem(i);
-                    return;
-                }
+        for (i in 0...dropdownButtons.length) {
+            if (mouseOver(dropdownButtons[i])) {
+                activateDropdownEntry(dropdownItems[i]);
+                return;
             }
-
-            closeDropdown();
         }
+
+        closeDropdowns();
     }
 
-    function activateTopItem(index:Int):Void {
-        var item = items[index];
-        if (item.onClick != null) {
-            item.onClick();
-        }
+    function activateTopEntry(index:Int):Void {
+        var entry = entries[index];
+        entry.onClick.dispatch();
 
-        if (hasChildren(item)) {
-            if (activeIndex == index) {
-                closeDropdown();
+        if (Std.isOfType(entry, Dropdown)) {
+            var dropdown:Dropdown = cast entry;
+            if (isOpen(dropdown)) {
+                closeDropdowns();
             } else {
-                openDropdown(index);
+                openPath = [dropdown];
+                renderDropdowns();
             }
-        } else {
-            closeDropdown();
-        }
-    }
-
-    function activateDropdownItem(index:Int):Void {
-        if (activeIndex < 0 || activeIndex >= items.length) {
-            closeDropdown();
             return;
         }
 
-        var child = items[activeIndex].children[index];
-        if (child.onClick != null) {
-            child.onClick();
-        }
-
-        closeDropdown();
+        closeDropdowns();
     }
 
-    function openDropdown(index:Int):Void {
-        clearDropdown();
-        activeIndex = index;
+    function activateDropdownEntry(entry:Item):Void {
+        entry.onClick.dispatch();
 
-        var item = items[index];
-        if (!hasChildren(item)) {
-            closeDropdown();
+        if (Std.isOfType(entry, Dropdown)) {
+            var dropdown:Dropdown = cast entry;
+            setOpenPath(dropdown);
+            renderDropdowns();
             return;
         }
 
-        var children = item.children;
-        var dropdownWidth = getDropdownWidth(children);
-        var dropdownX = topButtons[index].x;
+        closeDropdowns();
+    }
 
-        for (i in 0...children.length) {
-            var rowY = theme.menuBarHeight + i * theme.dropdownRowHeight;
-            var row = new FlxSprite(dropdownX, rowY);
-            row.makeGraphic(dropdownWidth, theme.dropdownRowHeight, theme.surface, true);
-            dropdownGroup.add(row);
+    function setOpenPath(dropdown:Dropdown):Void {
+        var path:Array<Dropdown> = [];
+        var current:Dropdown = dropdown;
 
-            var label = new FlxText(dropdownX + theme.itemPadding, rowY + 4, dropdownWidth - theme.itemPadding * 2, children[i].label, 12);
-            label.color = theme.text;
-            dropdownGroup.add(label);
-
-            dropdownButtons.push(row);
-            dropdownLabels.push(label);
+        while (current != null) {
+            path.unshift(current);
+            current = current.parent;
         }
 
-        topButtons[index].makeGraphic(Std.int(topButtons[index].width), Std.int(topButtons[index].height), theme.active, true);
+        openPath = path;
     }
 
-    function closeDropdown():Void {
-        activeIndex = -1;
-        clearDropdown();
-        resetTopButtons();
+    function renderDropdowns():Void {
+        clearDropdownItems();
+
+        var xOffset:Float = 0;
+        var yOffset:Float = theme.menuBarHeight;
+
+        for (depth in 0...openPath.length) {
+            var dropdown = openPath[depth];
+            var children = dropdown.children;
+            var panelWidth = getDropdownWidth(children);
+            var panelX = depth == 0 ? topButtons[entries.indexOf(dropdown)].x : xOffset;
+            var panelY = depth == 0 ? theme.menuBarHeight : yOffset;
+
+            for (i in 0...children.length) {
+                var rowY = panelY + i * theme.dropdownRowHeight;
+                var row = new FlxSprite(panelX, rowY);
+                row.makeGraphic(panelWidth, theme.dropdownRowHeight, theme.surface, true);
+                dropdownGroup.add(row);
+
+                var label = new FlxText(panelX + theme.itemPadding, rowY + 4, panelWidth - theme.itemPadding * 2, children[i].labels, 12);
+                label.color = theme.text;
+                dropdownGroup.add(label);
+
+                dropdownButtons.push(row);
+                dropdownLabels.push(label);
+                dropdownItems.push(children[i]);
+            }
+
+            if (depth < openPath.length - 1) {
+                var next = openPath[depth + 1];
+                var childIndex = children.indexOf(next);
+                xOffset = panelX + panelWidth;
+                yOffset = panelY + childIndex * theme.dropdownRowHeight;
+            }
+        }
+
+        drawTopButtons();
     }
 
-    function clearDropdown():Void {
+    function closeDropdowns():Void {
+        openPath = [];
+        clearDropdownItems();
+        drawTopButtons();
+    }
+
+    function clearDropdownItems():Void {
         for (button in dropdownButtons) {
             dropdownGroup.remove(button, true);
             button.destroy();
@@ -210,12 +227,31 @@ class MenuBar extends BaseElement {
 
         dropdownButtons = [];
         dropdownLabels = [];
+        dropdownItems = [];
+    }
+
+    function drawTopButtons():Void {
+        for (i in 0...topButtons.length) {
+            var color = isOpenEntry(entries[i]) ? theme.active : theme.background;
+            topButtons[i].makeGraphic(Std.int(topButtons[i].width), Std.int(topButtons[i].height), color, true);
+            topLabels[i].text = entries[i].labels;
+            topLabels[i].color = theme.text;
+        }
+    }
+
+    function drawDropdownButtons():Void {
+        for (i in 0...dropdownButtons.length) {
+            var color = isOpenEntry(dropdownItems[i]) ? theme.active : theme.surface;
+            dropdownButtons[i].makeGraphic(Std.int(dropdownButtons[i].width), Std.int(dropdownButtons[i].height), color, true);
+            dropdownLabels[i].text = dropdownItems[i].labels;
+            dropdownLabels[i].color = theme.text;
+        }
     }
 
     function updateTopHover():Void {
         for (i in 0...topButtons.length) {
             var color = theme.background;
-            if (activeIndex == i) {
+            if (isOpenEntry(entries[i])) {
                 color = theme.active;
             } else if (mouseOver(topButtons[i])) {
                 color = theme.hover;
@@ -227,29 +263,48 @@ class MenuBar extends BaseElement {
 
     function updateDropdownHover():Void {
         for (i in 0...dropdownButtons.length) {
-            var color = mouseOver(dropdownButtons[i]) ? theme.hover : theme.surface;
+            var color = theme.surface;
+            if (isOpenEntry(dropdownItems[i])) {
+                color = theme.active;
+            } else if (mouseOver(dropdownButtons[i])) {
+                color = theme.hover;
+            }
+
             dropdownButtons[i].makeGraphic(Std.int(dropdownButtons[i].width), Std.int(dropdownButtons[i].height), color, true);
         }
     }
 
-    function resetTopButtons():Void {
-        for (button in topButtons) {
-            button.makeGraphic(Std.int(button.width), Std.int(button.height), theme.background, true);
+    public function itemChanged(item:Item):Void {
+        if (entries.indexOf(item) >= 0) {
+            rebuild();
+            return;
+        }
+
+        renderDropdowns();
+    }
+
+    public function childAdded(parent:Dropdown, child:Item):Void {
+        if (isOpen(parent)) {
+            renderDropdowns();
         }
     }
 
-    function hasChildren(item:MenuBarItem):Bool {
-        return item.children != null && item.children.length > 0;
+    function isOpen(dropdown:Dropdown):Bool {
+        return openPath.indexOf(dropdown) >= 0;
     }
 
-    function getItemWidth(label:String):Int {
-        return Std.int(Math.max(48, label.length * 14 + theme.itemPadding * 2));
+    function isOpenEntry(item:Item):Bool {
+        return Std.isOfType(item, Dropdown) && isOpen(cast item);
     }
 
-    function getDropdownWidth(children:Array<MenuBarItem>):Int {
+    function getItemWidth(labels:String):Int {
+        return Std.int(Math.max(48, labels.length * 14 + theme.itemPadding * 2));
+    }
+
+    function getDropdownWidth(children:Array<Item>):Int {
         var width = 80;
         for (child in children) {
-            width = Std.int(Math.max(width, getItemWidth(child.label)));
+            width = Std.int(Math.max(width, getItemWidth(child.labels)));
         }
         return width;
     }
@@ -260,5 +315,64 @@ class MenuBar extends BaseElement {
         #else
         return false;
         #end
+    }
+}
+
+class Item {
+    public var onClick(default, null):FlxTypedSignal<Void->Void>;
+    public var labels(get, set):String;
+    public var label(get, set):String;
+
+    var owner:MenuBar;
+    var text:String;
+    public var parent(default, null):Dropdown;
+
+    public function new(owner:MenuBar, labels:String = "", ?parent:Dropdown) {
+        this.owner = owner;
+        this.parent = parent;
+        text = labels;
+        onClick = new FlxTypedSignal<Void->Void>();
+    }
+
+    function get_labels():String {
+        return text;
+    }
+
+    function set_labels(value:String):String {
+        text = value;
+        owner.itemChanged(this);
+        return text;
+    }
+
+    function get_label():String {
+        return labels;
+    }
+
+    function set_label(value:String):String {
+        labels = value;
+        return labels;
+    }
+}
+
+class Dropdown extends Item {
+    public var children(default, null):Array<Item>;
+
+    public function new(owner:MenuBar, labels:String = "", ?parent:Dropdown) {
+        super(owner, labels, parent);
+        children = [];
+    }
+
+    public function addItem(labels:String = ""):Item {
+        var item = new Item(owner, labels, this);
+        children.push(item);
+        owner.childAdded(this, item);
+        return item;
+    }
+
+    public function addDropdown(labels:String = ""):Dropdown {
+        var dropdown = new Dropdown(owner, labels, this);
+        children.push(dropdown);
+        owner.childAdded(this, dropdown);
+        return dropdown;
     }
 }

@@ -30,30 +30,22 @@ class PlayState extends FlxState {
 			26
 		);
 
-		var menu = new MenuBar([
-			{
-				label: "File",
-				children: [
-					{label: "New", onClick: function() setStatus("File > New clicked")},
-					{label: "Open", onClick: function() setStatus("File > Open clicked")},
-					{label: "Save", onClick: function() setStatus("File > Save clicked")}
-				]
-			},
-			{
-				label: "Edit",
-				children: [
-					{label: "Undo", onClick: function() setStatus("Edit > Undo clicked")},
-					{label: "Redo", onClick: function() setStatus("Edit > Redo clicked")}
-				]
-			},
-			{label: "Run", onClick: function() setStatus("Run clicked")},
-			{
-				label: "Help",
-				children: [
-					{label: "About", onClick: function() setStatus("Help > About clicked")}
-				]
-			}
-		], 0, 0, FlxG.width, theme);
+		var menu = new MenuBar(0, 0, FlxG.width, theme);
+
+		var file = menu.addDropdown("File");
+		file.addItem("New").onClick.add(function() setStatus("File > New clicked"));
+		file.addItem("Open").onClick.add(function() setStatus("File > Open clicked"));
+		file.addItem("Save").onClick.add(function() setStatus("File > Save clicked"));
+
+		var edit = menu.addDropdown("Edit");
+		edit.addItem("Undo").onClick.add(function() setStatus("Edit > Undo clicked"));
+		edit.addItem("Redo").onClick.add(function() setStatus("Edit > Redo clicked"));
+
+		var run = menu.addItem("Run");
+		run.onClick.add(function() setStatus("Run clicked"));
+
+		var help = menu.addDropdown("Help");
+		help.addItem("About").onClick.add(function() setStatus("Help > About clicked"));
 
 		add(menu);
 	}
