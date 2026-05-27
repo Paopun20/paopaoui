@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<project>
+	
+	<meta title="PaoPaoUI Test" package="com.sample.mygame" version="1.0.0" company="Company Name" />
+	<app main="Main" path="Export" file="MyGame" />
+	
+	<source path="Source" />
+	<source path="../" />
+	
+	<haxelib name="lime" />
+	<haxelib name="openfl" />
+	<haxelib name="flixel" />
+	
+	<assets path="Assets" rename="assets" />
+	
+	<haxedef name="FLX_NO_FOCUS_LOST_SCREEN" />
+</project>
