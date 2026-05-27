@@ -4,17 +4,16 @@ import flixel.FlxG;
 import flixel.FlxSprite;
 import flixel.group.FlxSpriteGroup;
 import flixel.text.FlxText;
-import flixel.util.FlxSignal.FlxTypedSignal;
 
 class MenuBar extends BaseElement {
-    var entries:Array<Item>;
+    var entries:Array<MenuBarItem>;
     var topButtons:Array<FlxSprite>;
     var topLabels:Array<FlxText>;
     var dropdownGroup:FlxSpriteGroup;
     var dropdownButtons:Array<FlxSprite>;
     var dropdownLabels:Array<FlxText>;
-    var dropdownItems:Array<Item>;
-    var openPath:Array<Dropdown>;
+    var dropdownItems:Array<MenuBarItem>;
+    var openPath:Array<MenuBarDropdown>;
 
     public function new(x:Float = 0, y:Float = 0, width:Int = 0, ?theme:PaoTheme) {
         entries = [];
@@ -33,15 +32,15 @@ class MenuBar extends BaseElement {
         redraw();
     }
 
-    public function addItem(labels:String = ""):Item {
-        var item = new Item(this, labels);
+    public function addItem(labels:String = ""):MenuBarItem {
+        var item = new MenuBarItem(this, labels);
         entries.push(item);
         rebuild();
         return item;
     }
 
-    public function addDropdown(labels:String = ""):Dropdown {
-        var dropdown = new Dropdown(this, labels);
+    public function addDropdown(labels:String = ""):MenuBarDropdown {
+        var dropdown = new MenuBarDropdown(this, labels);
         entries.push(dropdown);
         rebuild();
         return dropdown;
@@ -130,8 +129,8 @@ class MenuBar extends BaseElement {
         var entry = entries[index];
         entry.onClick.dispatch();
 
-        if (Std.isOfType(entry, Dropdown)) {
-            var dropdown:Dropdown = cast entry;
+        if (Std.isOfType(entry, MenuBarDropdown)) {
+            var dropdown:MenuBarDropdown = cast entry;
             if (isOpen(dropdown)) {
                 closeDropdowns();
             } else {
@@ -144,11 +143,11 @@ class MenuBar extends BaseElement {
         closeDropdowns();
     }
 
-    function activateDropdownEntry(entry:Item):Void {
+    function activateDropdownEntry(entry:MenuBarItem):Void {
         entry.onClick.dispatch();
 
-        if (Std.isOfType(entry, Dropdown)) {
-            var dropdown:Dropdown = cast entry;
+        if (Std.isOfType(entry, MenuBarDropdown)) {
+            var dropdown:MenuBarDropdown = cast entry;
             setOpenPath(dropdown);
             renderDropdowns();
             return;
@@ -157,9 +156,9 @@ class MenuBar extends BaseElement {
         closeDropdowns();
     }
 
-    function setOpenPath(dropdown:Dropdown):Void {
-        var path:Array<Dropdown> = [];
-        var current:Dropdown = dropdown;
+    function setOpenPath(dropdown:MenuBarDropdown):Void {
+        var path:Array<MenuBarDropdown> = [];
+        var current:MenuBarDropdown = dropdown;
 
         while (current != null) {
             path.unshift(current);
@@ -274,7 +273,7 @@ class MenuBar extends BaseElement {
         }
     }
 
-    public function itemChanged(item:Item):Void {
+    public function itemChanged(item:MenuBarItem):Void {
         if (entries.indexOf(item) >= 0) {
             rebuild();
             return;
@@ -283,25 +282,25 @@ class MenuBar extends BaseElement {
         renderDropdowns();
     }
 
-    public function childAdded(parent:Dropdown, child:Item):Void {
+    public function childAdded(parent:MenuBarDropdown, child:MenuBarItem):Void {
         if (isOpen(parent)) {
             renderDropdowns();
         }
     }
 
-    function isOpen(dropdown:Dropdown):Bool {
+    function isOpen(dropdown:MenuBarDropdown):Bool {
         return openPath.indexOf(dropdown) >= 0;
     }
 
-    function isOpenEntry(item:Item):Bool {
-        return Std.isOfType(item, Dropdown) && isOpen(cast item);
+    function isOpenEntry(item:MenuBarItem):Bool {
+        return Std.isOfType(item, MenuBarDropdown) && isOpen(cast item);
     }
 
     function getItemWidth(labels:String):Int {
         return Std.int(Math.max(48, labels.length * 14 + theme.itemPadding * 2));
     }
 
-    function getDropdownWidth(children:Array<Item>):Int {
+    function getDropdownWidth(children:Array<MenuBarItem>):Int {
         var width = 80;
         for (child in children) {
             width = Std.int(Math.max(width, getItemWidth(child.labels)));
@@ -315,64 +314,5 @@ class MenuBar extends BaseElement {
         #else
         return false;
         #end
-    }
-}
-
-class Item {
-    public var onClick(default, null):FlxTypedSignal<Void->Void>;
-    public var labels(get, set):String;
-    public var label(get, set):String;
-
-    var owner:MenuBar;
-    var text:String;
-    public var parent(default, null):Dropdown;
-
-    public function new(owner:MenuBar, labels:String = "", ?parent:Dropdown) {
-        this.owner = owner;
-        this.parent = parent;
-        text = labels;
-        onClick = new FlxTypedSignal<Void->Void>();
-    }
-
-    function get_labels():String {
-        return text;
-    }
-
-    function set_labels(value:String):String {
-        text = value;
-        owner.itemChanged(this);
-        return text;
-    }
-
-    function get_label():String {
-        return labels;
-    }
-
-    function set_label(value:String):String {
-        labels = value;
-        return labels;
-    }
-}
-
-class Dropdown extends Item {
-    public var children(default, null):Array<Item>;
-
-    public function new(owner:MenuBar, labels:String = "", ?parent:Dropdown) {
-        super(owner, labels, parent);
-        children = [];
-    }
-
-    public function addItem(labels:String = ""):Item {
-        var item = new Item(owner, labels, this);
-        children.push(item);
-        owner.childAdded(this, item);
-        return item;
-    }
-
-    public function addDropdown(labels:String = ""):Dropdown {
-        var dropdown = new Dropdown(owner, labels, this);
-        children.push(dropdown);
-        owner.childAdded(this, dropdown);
-        return dropdown;
     }
 }
